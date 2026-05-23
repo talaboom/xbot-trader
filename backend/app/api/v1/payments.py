@@ -65,13 +65,16 @@ async def get_payment_status(
     """Get user's current subscription status, accounting for expiration."""
     now = datetime.now(timezone.utc)
     is_active = user.subscription_status == "active"
-    
-    # Check for expiration
+
+    # Lapsed past expiry: persist the downgrade so tier-gated access stays
+    # consistent — deps.require_tier reads subscription_tier, not this endpoint.
     if is_active and user.subscription_expires_at and user.subscription_expires_at < now:
         is_active = False
-        # Optionally update user in DB here if needed, or just return false
-        # For now, we return the real-time status
-    
+        user.subscription_status = "expired"
+        user.subscription_tier = "free"
+        user.is_paper_mode = True
+        await db.commit()
+
     return {
         "plan": user.subscription_tier if is_active else "free",
         "status": user.subscription_status if is_active else "inactive",

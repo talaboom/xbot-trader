@@ -21,11 +21,75 @@ export default function AIAssistantPage() {
   const [loading, setLoading] = useState(false)
   const [avatar, setAvatar] = useState({ face: '🤖', color: '#3b82f6', name: 'Atlas' })
   const [showAvatarEditor, setShowAvatarEditor] = useState(false)
+  const [listening, setListening] = useState(false)
+  const [micError, setMicError] = useState('')
   const messagesEnd = useRef<HTMLDivElement>(null)
+  const recognitionRef = useRef<any>(null)
+
+  // Web Speech API — supported in Chrome/Edge/Safari via (webkit)SpeechRecognition
+  const SpeechRecognition =
+    typeof window !== 'undefined'
+      ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+      : undefined
+  const micSupported = !!SpeechRecognition
 
   useEffect(() => {
     messagesEnd.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
+
+  // Tear down any active recognition session on unmount
+  useEffect(() => {
+    return () => recognitionRef.current?.abort()
+  }, [])
+
+  const toggleMic = () => {
+    setMicError('')
+
+    // Stop if we're already listening
+    if (listening) {
+      recognitionRef.current?.stop()
+      return
+    }
+
+    if (!micSupported) {
+      setMicError("Voice input isn't supported in this browser. Try Chrome, Edge, or Safari.")
+      return
+    }
+
+    const recognition = new SpeechRecognition()
+    recognition.lang = navigator.language || 'en-US'
+    recognition.interimResults = true
+    recognition.continuous = false
+    recognitionRef.current = recognition
+
+    recognition.onstart = () => setListening(true)
+    recognition.onend = () => setListening(false)
+
+    recognition.onerror = (e: any) => {
+      setListening(false)
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        setMicError('Microphone access was blocked. Allow mic permission in your browser and try again.')
+      } else if (e.error === 'no-speech') {
+        setMicError("Didn't catch that — try speaking again.")
+      } else if (e.error !== 'aborted') {
+        setMicError('Voice input failed. Please try again.')
+      }
+    }
+
+    recognition.onresult = (event: any) => {
+      let transcript = ''
+      for (let i = 0; i < event.results.length; i++) {
+        transcript += event.results[i][0].transcript
+      }
+      setInput(transcript)
+    }
+
+    try {
+      recognition.start()
+    } catch {
+      // start() throws if called while already running — ignore
+    }
+  }
 
   const send = async (text: string) => {
     if (!text.trim()) return
@@ -169,18 +233,35 @@ export default function AIAssistantPage() {
       </div>
 
       {/* Input */}
-      <div className="mt-4 flex gap-3">
-        <input
-          value={input}
-          onChange={e => setInput(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && send(input)}
-          placeholder={`Ask ${avatar.name} anything about trading...`}
-          className="flex-1 bg-[#0d0d20] border border-white/10 rounded-xl px-5 py-3.5 text-white focus:border-blue-500/50 focus:ring-2 focus:ring-blue-500/20 focus:outline-none placeholder-gray-600 transition"
-        />
-        <button onClick={() => send(input)} disabled={loading || !input.trim()}
-          className="bg-gradient-to-r from-blue-600 to-cyan-500 px-6 rounded-xl font-semibold disabled:opacity-40 shadow-lg shadow-blue-500/25 hover:shadow-blue-500/40 transition">
-          Send
-        </button>
+      <div className="mt-4">
+        {micError && (
+          <p className="text-xs text-red-400 mb-2 px-1">{micError}</p>
+        )}
+        <div className="flex gap-3">
+          <input
+            value={input}
+            onChange={e => setInput(e.target.value)}
+            onKeyDown={e => e.key === 'Enter' && send(input)}
+            placeholder={listening ? 'Listening…' : `Ask ${avatar.name} anything about trading...`}
+            className="flex-1 bg-[#0d0d20] border border-white/10 rounded-xl px-5 py-3.5 text-white focus:border-blue-500/50 focus:ring-2 focus:ring-blue-500/20 focus:outline-none placeholder-gray-600 transition"
+          />
+          <button
+            onClick={toggleMic}
+            disabled={loading}
+            title={micSupported ? (listening ? 'Stop listening' : 'Speak your message') : 'Voice input not supported in this browser'}
+            aria-label={listening ? 'Stop voice input' : 'Start voice input'}
+            className={`px-4 rounded-xl border transition disabled:opacity-40 flex items-center justify-center text-xl ${
+              listening
+                ? 'bg-red-500/20 border-red-500/40 text-red-400 animate-pulse'
+                : 'bg-white/5 border-white/10 text-gray-300 hover:bg-white/10 hover:text-white'
+            }`}>
+            🎤
+          </button>
+          <button onClick={() => send(input)} disabled={loading || !input.trim()}
+            className="bg-gradient-to-r from-blue-600 to-cyan-500 px-6 rounded-xl font-semibold disabled:opacity-40 shadow-lg shadow-blue-500/25 hover:shadow-blue-500/40 transition">
+            Send
+          </button>
+        </div>
       </div>
     </div>
   )

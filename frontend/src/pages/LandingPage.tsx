@@ -480,4 +480,3 @@ function PublicStatsCard() {
     </section>
   )
 }
-\n
